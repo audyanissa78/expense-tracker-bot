@@ -185,6 +185,14 @@ class TelegramBotService:
             await self._handle_photo(bot, chat_id, user_id, message)
             return {"handled": True, "type": "photo"}
 
+        if (
+            message.document
+            and message.document.mime_type
+            and message.document.mime_type.startswith("image/")
+        ):
+            await self._handle_photo(bot, chat_id, user_id, message, is_document=True)
+            return {"handled": True, "type": "image_document"}
+
         text = (message.text or "").strip()
         if not text:
             return {"handled": False, "reason": "unsupported_message"}
@@ -790,11 +798,21 @@ class TelegramBotService:
         )
 
     async def _handle_photo(
-        self, bot: Any, chat_id: int, user_id: int | None, message: Any
+        self,
+        bot: Any,
+        chat_id: int,
+        user_id: int | None,
+        message: Any,
+        is_document: bool = False,
     ) -> None:
         try:
-            photo = message.photo[-1]
-            tg_file = await bot.get_file(photo.file_id)
+            if is_document:
+                file_id = message.document.file_id
+                mime_type = message.document.mime_type or "image/jpeg"
+            else:
+                file_id = message.photo[-1].file_id
+                mime_type = "image/jpeg"
+            tg_file = await bot.get_file(file_id)
             buf = io.BytesIO()
             await tg_file.download_to_memory(out=buf)
             image_bytes = buf.getvalue()
@@ -810,7 +828,7 @@ class TelegramBotService:
             parsed_split = await asyncio.to_thread(
                 self.ai_parser.parse_split_bill_image,
                 image_bytes,
-                "image/jpeg",
+                mime_type,
                 caption,
                 today_jakarta(),
             )
@@ -827,7 +845,7 @@ class TelegramBotService:
         parsed = await asyncio.to_thread(
             self.ai_parser.parse_receipt_image,
             image_bytes,
-            "image/jpeg",
+            mime_type,
             caption,
             today_jakarta(),
         )
